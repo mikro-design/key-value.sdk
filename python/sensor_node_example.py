@@ -6,6 +6,7 @@ Demonstrates storing complex JSON with text, boolean, and numerical values.
 Simulates a realistic sensor node with status, failures, and logs.
 
 Features:
+- Configurable sensor ranges: min, max, step, and unit per sensor
 - Mixed data types: strings, numbers, booleans, arrays, nested objects
 - Random failures and degraded states
 - Error logs and event history
@@ -20,6 +21,11 @@ Usage:
     python sensor_node_example.py --token YOUR-TOKEN
     python sensor_node_example.py --token YOUR-TOKEN --node-id sensor-lab-01 --interval 3
     python sensor_node_example.py --token YOUR-TOKEN --failure-rate 0.3
+
+    Configure sensors (--sensor NAME:MIN:MAX:STEP:UNIT):
+    python sensor_node_example.py --token YOUR-TOKEN --sensor temp:-40:85:1:C
+    python sensor_node_example.py --token YOUR-TOKEN --sensor temp:-40:85:1:C --sensor humidity:0:100:0.5:%
+    python sensor_node_example.py --token YOUR-TOKEN --sensor pressure:900:1100:0.1:hPa --sensor lux:0:100000:10:lx
 """
 
 import os
@@ -28,11 +34,37 @@ import time
 import argparse
 import requests
 import random
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, List
 
 # Configuration
 API_URL = os.environ.get("API_URL", "https://key-value.co")
+
+def parse_sensor_spec(spec: str) -> tuple:
+    """
+    Parse a sensor spec string in the format NAME:MIN:MAX:STEP:UNIT.
+
+    Examples:
+        "temp:-40:85:1:C"      -> ("temp", {"min": -40, "max": 85, "step": 1, "unit": "C"})
+        "humidity:0:100:0.5:%" -> ("humidity", {"min": 0, "max": 100, "step": 0.5, "unit": "%"})
+    """
+    parts = spec.split(":")
+    if len(parts) != 5:
+        raise argparse.ArgumentTypeError(
+            f"Invalid sensor spec '{spec}'. Expected format: NAME:MIN:MAX:STEP:UNIT"
+        )
+    try:
+        return (parts[0], {
+            "min": float(parts[1]),
+            "max": float(parts[2]),
+            "step": float(parts[3]),
+            "unit": parts[4],
+        })
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(
+            f"Invalid numeric value in sensor spec '{spec}': {e}"
+        )
+
 
 # Possible failure scenarios
 FAILURE_SCENARIOS = [
@@ -52,10 +84,11 @@ STATUS_STATES = ["online", "degraded", "offline", "maintenance"]
 class SensorNodeSimulator:
     """Simulate a sensor node with realistic behavior including failures."""
 
-    def __init__(self, node_id: str, failure_rate: float = 0.1):
+    def __init__(self, node_id: str, sensor_configs: Dict[str, Dict], failure_rate: float = 0.1):
         self.node_id = node_id
         self.failure_rate = failure_rate
-        self.uptime_start = datetime.utcnow()
+        self.sensor_configs = sensor_configs
+        self.uptime_start = datetime.now(timezone.utc)
         self.total_samples = 0
         self.error_count = 0
         self.last_errors = []
@@ -63,10 +96,10 @@ class SensorNodeSimulator:
         self.battery_level = 100.0
         self.signal_strength = random.uniform(60, 100)
 
-        # Sensor readings baseline
-        self.temperature = 22.0
-        self.humidity = 45.0
-        self.pressure = 1013.25
+        # Sensor readings baseline — start at midpoint of each range
+        self.readings = {}
+        for name, cfg in sensor_configs.items():
+            self.readings[name] = (cfg["min"] + cfg["max"]) / 2
 
     def simulate_step(self) -> Dict[str, Any]:
         """Simulate one time step and return node state."""
@@ -77,7 +110,7 @@ class SensorNodeSimulator:
         if random.random() < self.failure_rate:
             failure = random.choice(FAILURE_SCENARIOS)
             new_error = {
-                "timestamp": datetime.utcnow().isoformat() + "Z",
+                "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
                 "type": failure["type"],
                 "message": failure["message"],
                 "severity": failure["severity"]
@@ -111,23 +144,23 @@ class SensorNodeSimulator:
         self.signal_strength += random.uniform(-5, 5)
         self.signal_strength = max(0, min(100, self.signal_strength))
 
-        # Generate sensor readings with some noise
-        self.temperature += random.uniform(-0.5, 0.5)
-        self.humidity += random.uniform(-1, 1)
-        self.pressure += random.uniform(-2, 2)
+        # Generate sensor readings with noise based on step size, clamped to range
+        for name, cfg in self.sensor_configs.items():
+            noise = random.uniform(-cfg["step"], cfg["step"])
+            self.readings[name] = max(cfg["min"], min(cfg["max"], self.readings[name] + noise))
 
-        # Clamp values
-        self.temperature = max(-40, min(85, self.temperature))
-        self.humidity = max(0, min(100, self.humidity))
-        self.pressure = max(950, min(1050, self.pressure))
+        # Check alarm conditions (top/bottom 10% of range triggers alarm)
+        sensor_alarms = {}
+        for name, cfg in self.sensor_configs.items():
+            span = cfg["max"] - cfg["min"]
+            low_threshold = cfg["min"] + span * 0.1
+            high_threshold = cfg["max"] - span * 0.1
+            sensor_alarms[name] = self.readings[name] < low_threshold or self.readings[name] > high_threshold
 
-        # Check alarm conditions
-        temp_alarm = self.temperature > 35 or self.temperature < 5
-        humidity_alarm = self.humidity > 80 or self.humidity < 20
         battery_alarm = self.battery_level < 15
 
         # Calculate uptime
-        uptime_seconds = int((datetime.utcnow() - self.uptime_start).total_seconds())
+        uptime_seconds = int((datetime.now(timezone.utc) - self.uptime_start).total_seconds())
 
         # Build the complete node state
         node_state = {
@@ -142,7 +175,7 @@ class SensorNodeSimulator:
 
             # Boolean fields
             "is_online": self.is_online,
-            "alarm_active": temp_alarm or humidity_alarm or battery_alarm,
+            "alarm_active": any(sensor_alarms.values()) or battery_alarm,
             "maintenance_mode": False,
             "data_logging_enabled": True,
 
@@ -155,33 +188,22 @@ class SensorNodeSimulator:
 
             # Sensor readings (nested object with mixed types)
             "sensors": {
-                "temperature": {
-                    "value": round(self.temperature, 2),
-                    "unit": "°C",
-                    "alarm": temp_alarm,
-                    "threshold_min": 5,
-                    "threshold_max": 35
-                },
-                "humidity": {
-                    "value": round(self.humidity, 2),
-                    "unit": "%",
-                    "alarm": humidity_alarm,
-                    "threshold_min": 20,
-                    "threshold_max": 80
-                },
-                "pressure": {
-                    "value": round(self.pressure, 2),
-                    "unit": "hPa",
-                    "alarm": False
+                name: {
+                    "value": round(self.readings[name], 2),
+                    "unit": cfg["unit"],
+                    "min": cfg["min"],
+                    "max": cfg["max"],
+                    "step": cfg["step"],
+                    "alarm": sensor_alarms[name],
                 }
+                for name, cfg in self.sensor_configs.items()
             },
 
             # Alarms object
             "alarms": {
-                "temperature": temp_alarm,
-                "humidity": humidity_alarm,
+                **{name: alarm for name, alarm in sensor_alarms.items()},
                 "battery": battery_alarm,
-                "connectivity": not self.is_online
+                "connectivity": not self.is_online,
             },
 
             # Error log (array of objects)
@@ -193,7 +215,7 @@ class SensorNodeSimulator:
                 "ip_address": "192.168.1.42",
                 "rssi": round(self.signal_strength, 1),
                 "connected": self.is_online,
-                "last_ping": datetime.utcnow().isoformat() + "Z"
+                "last_ping": datetime.now(timezone.utc).isoformat() + "Z"
             },
 
             # Diagnostics
@@ -201,13 +223,13 @@ class SensorNodeSimulator:
                 "memory_usage_percent": round(random.uniform(30, 70), 1),
                 "cpu_usage_percent": round(random.uniform(10, 50), 1),
                 "disk_usage_mb": round(random.uniform(100, 500), 2),
-                "last_reboot": (datetime.utcnow() - timedelta(hours=uptime_seconds/3600)).isoformat() + "Z",
+                "last_reboot": (datetime.now(timezone.utc) - timedelta(hours=uptime_seconds/3600)).isoformat() + "Z",
                 "reboot_count": random.randint(0, 5)
             },
 
             # Timestamps
-            "timestamp": datetime.utcnow().isoformat() + "Z",
-            "last_updated": datetime.utcnow().isoformat() + "Z"
+            "timestamp": datetime.now(timezone.utc).isoformat() + "Z",
+            "last_updated": datetime.now(timezone.utc).isoformat() + "Z"
         }
 
         # Add current error to node state if one occurred
@@ -217,10 +239,10 @@ class SensorNodeSimulator:
         return node_state
 
 
-def store_data(token: str, data: Dict[str, Any]) -> Dict:
+def store_data(base_url: str, token: str, data: Dict[str, Any]) -> Dict:
     """Store data to key-value store."""
     response = requests.post(
-        f"{API_URL}/api/store",
+        f"{base_url}/api/store",
         json={"data": data},
         headers={
             "Content-Type": "application/json",
@@ -246,19 +268,33 @@ def main():
     parser.add_argument("--iterations", type=int, default=None,
                        help="Number of iterations (infinite if not specified)")
 
+    parser.add_argument("--sensor", type=parse_sensor_spec, action="append",
+                       metavar="NAME:MIN:MAX:STEP:UNIT",
+                       help="Add a sensor (repeatable). Example: --sensor temp:-40:85:1:C")
+
     args = parser.parse_args()
 
-    global API_URL
-    API_URL = args.url
+    api_url = args.url
+
+    # Build sensor configs from --sensor args
+    if not args.sensor:
+        print("Error: at least one --sensor is required.", file=sys.stderr)
+        print("Example: --sensor temp:-40:85:1:C", file=sys.stderr)
+        sys.exit(1)
+
+    sensor_configs = {name: cfg for name, cfg in args.sensor}
 
     print(f"=== Sensor Node Simulator ===")
     print(f"Node ID: {args.node_id}")
     print(f"Interval: {args.interval}s")
     print(f"Failure rate: {args.failure_rate * 100:.1f}%")
     print(f"Iterations: {args.iterations or 'infinite'}")
+    print(f"Sensors:")
+    for name, cfg in sensor_configs.items():
+        print(f"  {name}: {cfg['min']} to {cfg['max']} (step {cfg['step']}) [{cfg['unit']}]")
     print()
 
-    simulator = SensorNodeSimulator(args.node_id, args.failure_rate)
+    simulator = SensorNodeSimulator(args.node_id, sensor_configs, args.failure_rate)
 
     iteration = 0
     try:
@@ -269,7 +305,7 @@ def main():
             state = simulator.simulate_step()
 
             # Store to key-value
-            result = store_data(args.token, state)
+            result = store_data(api_url, args.token, state)
 
             # Display summary
             status_icon = {
@@ -281,10 +317,12 @@ def main():
 
             alarm_indicator = "🚨" if state["alarm_active"] else "  "
 
+            sensor_parts = " ".join(
+                f"{name[:4].upper()}:{s['value']:>7.1f}{s['unit']}"
+                for name, s in state["sensors"].items()
+            )
             print(f"[{iteration:4d}] {status_icon} {state['status']:12s} | "
-                  f"T:{state['sensors']['temperature']['value']:5.1f}°C "
-                  f"H:{state['sensors']['humidity']['value']:5.1f}% "
-                  f"P:{state['sensors']['pressure']['value']:7.1f}hPa | "
+                  f"{sensor_parts} | "
                   f"Batt:{state['battery_level']:5.1f}% "
                   f"Sig:{state['signal_strength_dbm']:5.1f} | "
                   f"{alarm_indicator} "
