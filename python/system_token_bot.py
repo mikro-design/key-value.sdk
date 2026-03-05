@@ -49,28 +49,32 @@ class JobState:
 
 
 class SystemTokenBot:
-    def __init__(self, config: Dict[str, Any]):
-        api_cfg = config.get("api", {})
-        self.base_url = str(api_cfg.get("base_url", "https://key-value.co")).rstrip("/")
-        self.timeout = int(api_cfg.get("timeout_seconds", 20))
-        self.user_agent = str(config.get("user_agent", "keyvalue-system-token-bot/0.1"))
-
-        auth_env = str(api_cfg.get("auth_token_env", "KV_BOT_AUTH_TOKEN"))
-        self.auth_token = os.environ.get(auth_env, "").strip()
-
-        self.dry_run = bool(config.get("dry_run", False))
-
-        jobs_cfg = config.get("jobs")
-        if not isinstance(jobs_cfg, list) or not jobs_cfg:
-            raise ValueError("config.jobs must be a non-empty list")
+    def __init__(self, config: Dict[str, Any], config_path: Optional[str] = None):
+        self.base_url = "https://key-value.co"
+        self.timeout = 20
+        self.user_agent = "keyvalue-system-token-bot/0.1"
+        self.auth_token = ""
+        self.auth_token_env = "KV_BOT_AUTH_TOKEN"
+        self.dry_run = False
+        self.reload_check_seconds = 5.0
 
         self.jobs: List[JobState] = []
-        now = time.time()
-        for item in jobs_cfg:
-            job = self._parse_job(item)
-            self.jobs.append(JobState(config=job, next_run_at=now + random.uniform(0, 2)))
-
         self.stopping = False
+
+        self.config_path = config_path
+        self.config_mtime = self._read_config_mtime(config_path) if config_path else None
+        self._last_reload_check = 0.0
+
+        self._apply_config(config, preserve_state=False)
+
+    @staticmethod
+    def _read_config_mtime(path: Optional[str]) -> Optional[float]:
+        if not path:
+            return None
+        try:
+            return os.path.getmtime(path)
+        except OSError:
+            return None
 
     def _parse_job(self, raw: Dict[str, Any]) -> JobConfig:
         key = str(raw.get("key", "")).strip().lower()
@@ -97,6 +101,113 @@ class SystemTokenBot:
             params=params,
             max_publish_seconds=max_publish_seconds,
         )
+
+    def _apply_config(self, config: Dict[str, Any], preserve_state: bool) -> None:
+        api_cfg = config.get("api", {})
+        base_url = str(api_cfg.get("base_url", "https://key-value.co")).rstrip("/")
+        timeout = int(api_cfg.get("timeout_seconds", 20))
+        user_agent = str(config.get("user_agent", "keyvalue-system-token-bot/0.1"))
+        auth_env = str(api_cfg.get("auth_token_env", "KV_BOT_AUTH_TOKEN"))
+        auth_token = os.environ.get(auth_env, "").strip()
+        dry_run = bool(config.get("dry_run", False))
+
+        reload_check_raw = config.get("reload_check_seconds", 5)
+        try:
+            reload_check_seconds = max(1.0, float(reload_check_raw))
+        except (TypeError, ValueError):
+            reload_check_seconds = 5.0
+
+        jobs_cfg = config.get("jobs")
+        if not isinstance(jobs_cfg, list) or not jobs_cfg:
+            raise ValueError("config.jobs must be a non-empty list")
+
+        now = time.time()
+        previous_states = {state.config.key: state for state in self.jobs} if preserve_state else {}
+
+        seen_keys: set[str] = set()
+        changed_keys: List[str] = []
+        new_jobs: List[JobState] = []
+
+        for item in jobs_cfg:
+            job = self._parse_job(item)
+
+            if job.key in seen_keys:
+                raise ValueError(f"duplicate job.key '{job.key}' in config")
+            seen_keys.add(job.key)
+
+            previous = previous_states.get(job.key)
+            if previous and previous.config == job:
+                new_jobs.append(
+                    JobState(
+                        config=job,
+                        next_run_at=previous.next_run_at,
+                        last_hash=previous.last_hash,
+                        last_publish_at=previous.last_publish_at,
+                        failures=previous.failures,
+                    )
+                )
+                continue
+
+            if previous:
+                changed_keys.append(job.key)
+
+            new_jobs.append(JobState(config=job, next_run_at=now + random.uniform(0, 2)))
+
+        self.base_url = base_url
+        self.timeout = timeout
+        self.user_agent = user_agent
+        self.auth_token_env = auth_env
+        self.auth_token = auth_token
+        self.dry_run = dry_run
+        self.reload_check_seconds = reload_check_seconds
+        self.jobs = new_jobs
+
+        if preserve_state:
+            previous_keys = set(previous_states.keys())
+            added_keys = sorted(seen_keys - previous_keys)
+            removed_keys = sorted(previous_keys - seen_keys)
+
+            if added_keys or changed_keys or removed_keys:
+                logging.info(
+                    "applied config update jobs=%d added=%d changed=%d removed=%d",
+                    len(self.jobs),
+                    len(added_keys),
+                    len(changed_keys),
+                    len(removed_keys),
+                )
+                if added_keys:
+                    logging.info("added jobs: %s", ", ".join(added_keys))
+                if changed_keys:
+                    logging.info("changed jobs: %s", ", ".join(sorted(changed_keys)))
+                if removed_keys:
+                    logging.info("removed jobs: %s", ", ".join(removed_keys))
+
+    def _maybe_reload_config(self, force: bool = False) -> None:
+        if not self.config_path:
+            return
+
+        now = time.time()
+        if not force and now - self._last_reload_check < self.reload_check_seconds:
+            return
+        self._last_reload_check = now
+
+        mtime = self._read_config_mtime(self.config_path)
+        if mtime is None:
+            logging.warning("config file not found: %s", self.config_path)
+            return
+
+        if self.config_mtime is not None and mtime <= self.config_mtime:
+            return
+
+        logging.info("config change detected, reloading: %s", self.config_path)
+        try:
+            new_config = load_config(self.config_path)
+            self._apply_config(new_config, preserve_state=True)
+        except Exception as exc:  # pylint: disable=broad-except
+            logging.exception("failed to reload config=%s error=%s", self.config_path, exc)
+        finally:
+            # Mark this revision as processed so we do not spam retries.
+            self.config_mtime = mtime
 
     def _headers(self, key: str) -> Dict[str, str]:
         headers = {
@@ -174,6 +285,8 @@ class SystemTokenBot:
         logging.info("starting system token bot with %d jobs", len(self.jobs))
 
         while not self.stopping:
+            self._maybe_reload_config()
+
             now = time.time()
             due_jobs = [job for job in self.jobs if job.next_run_at <= now]
 
@@ -240,7 +353,7 @@ def main() -> int:
     )
 
     config = load_config(args.config)
-    bot = SystemTokenBot(config)
+    bot = SystemTokenBot(config, config_path=args.config)
 
     def _stop(*_: Any) -> None:
         bot.stopping = True
