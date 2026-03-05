@@ -1,0 +1,41 @@
+# System Token Bot config (free providers only)
+
+api:
+  base_url: https://key-value.co
+  timeout_seconds: 20
+  auth_token_env: KV_BOT_AUTH_TOKEN
+
+user_agent: keyvalue-system-token-bot/0.1
+dry_run: false
+
+jobs:
+  - key: kv.weather.openmeteo.no.trondheim
+    provider: weather_openmeteo
+    interval_seconds: 900
+    params:
+      latitude: 63.4305
+      longitude: 10.3951
+      timezone: Europe/Oslo
+
+  - key: kv.airquality.openmeteo.no.trondheim
+    provider: airquality_openmeteo
+    interval_seconds: 1800
+    params:
+      latitude: 63.4305
+      longitude: 10.3951
+      timezone: Europe/Oslo
+
+  - key: kv.fx.frankfurter.eur-sek
+    provider: fx_frankfurter
+    interval_seconds: 3600
+    params:
+      base: EUR
+      targets:
+        - SEK
+
+  - key: kv.calendar.nagerdate.se.upcoming
+    provider: calendar_nagerdate
+    interval_seconds: 86400
+    params:
+      country_code: SE
+      horizon_days: 60
