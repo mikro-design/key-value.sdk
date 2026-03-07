@@ -4,7 +4,7 @@
 
 **Why Key-Value?**
 - 🧠 **Memorable Tokens**: Share data with `capable-germinate-disbelief-survival-quantum` instead of `a8f7b2c9-4e3d-11ec-81d3-0242ac130003`
-- 🛠️ **6 Production SDKs**: Python, JavaScript, Go, Rust, C, curl - all with feature parity
+- 🛠️ **6 SDKs**: Python, JavaScript, Go, Rust, C, curl
 - 🌐 **IoT Ready**: Optimized C SDK for Raspberry Pi, ESP32, Arduino, and embedded systems
 - 📊 **Time-Series History**: Built-in event log with classification and analytics
 - ⚡ **Advanced Features**: Atomic PATCH operations, batch requests, schema validation, versioning
@@ -69,12 +69,10 @@ let result = client.retrieve().await?;
 ```
 
 ### C
-```c
-#include "keyvalue.h"
-
-kv_client_t *client = kv_client_create("https://key-value.co");
-kv_store(client, "word-word-word-word-word", "{\"temperature\":23.5}");
-char *data = kv_retrieve(client, "word-word-word-word-word");
+```bash
+cd c
+make
+KV_TOKEN=word-word-word-word-word ./examples/basic_example
 ```
 
 ### curl
@@ -110,6 +108,8 @@ All SDKs support:
 | Clipboard Sync | ✅ | - | - | - | - | - |
 | Webhooks | ✅ Receiver | - | - | - | - | - |
 
+> Note: scripts/programs in `python/*.py`, `javascript/examples/`, `go/examples/`, `rust/examples/`, `c/examples/`, and `curl/` are demo/reference examples. Harden them before production use.
+
 ## 📖 Documentation
 
 Each SDK has its own README with detailed usage:
@@ -127,9 +127,10 @@ Each SDK has its own README with detailed usage:
 
 ```
 key-value.sdk/
-├── python/           # Python client + examples
+├── python/           # Python client + demo scripts
 │   ├── keyvalue/    # Installable package
-│   ├── examples/    # 11 example scripts
+│   ├── tests/       # Unit tests
+│   ├── *.py         # Example/demo scripts
 │   ├── setup.py
 │   └── README.md
 ├── javascript/      # TypeScript/JS client
@@ -148,8 +149,7 @@ key-value.sdk/
 │   ├── Cargo.toml
 │   └── README.md
 ├── c/              # C client for embedded systems
-│   ├── src/        # Source files
-│   ├── examples/   # 3 example programs
+│   ├── examples/   # 3 demo programs
 │   └── README.md
 └── curl/           # Shell script examples
     ├── run.sh
@@ -197,7 +197,7 @@ make
 
 ## 🧪 Testing
 
-Each SDK includes tests:
+SDK test coverage currently includes unit tests for Python and JavaScript, and build/quality checks for Go, Rust, and C:
 
 ```bash
 # Python

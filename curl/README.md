@@ -15,7 +15,7 @@ make curl-example BASE_URL=https://key-value.co
 
 You will be prompted for an existing token (or you can set `TOKEN` ahead of time). The demo will then:
 
-1. Generate or reuse a token (`TOKEN` env var).
+1. Reuse an existing token (`TOKEN` env var).
 2. Store sample JSON with a timestamp.
 3. Retrieve the stored payload.
 4. Delete the payload (unless `SKIP_DELETE=1`).
@@ -36,10 +36,11 @@ TOKEN=word-word-word-word-word make curl-example
 
 ## Continuous Integration
 
-The GitHub Actions workflow at `.github/workflows/curl-example.yml` runs `make curl-example` on every push, pull request, or manual dispatch. To enable it:
+This repo does not currently include a dedicated curl-only workflow. If you want automated validation for this demo script, add a workflow that runs:
 
-1. Create a repository secret named `KV_TOKEN` that contains a valid token for the Key-Value API (GitHub → Settings → Secrets and variables → Actions).
-2. Adjust the `BASE_URL` environment variable in the workflow if you need to target a different deployment.
+```bash
+make curl-example BASE_URL=https://key-value.co TOKEN=$KV_TOKEN
+```
 
 ## Files
 

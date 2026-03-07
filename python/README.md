@@ -20,6 +20,9 @@ pip install flask
 # For signal generator
 pip install numpy
 
+# For system token bot config
+pip install PyYAML
+
 # For Raspberry Pi DHT sensors (optional)
 pip install adafruit-circuitpython-dht
 ```
@@ -35,6 +38,29 @@ python basic_example.py --token your-five-word-token
 ```
 
 ## Examples
+
+### 0. System Token Bot (`system_token_bot.py`)
+
+Polls free/public data sources and publishes normalized payloads to kv.* system keys via the existing `/api/store` endpoint.
+
+**Included free providers:**
+- Open-Meteo (`weather_openmeteo`, `airquality_openmeteo`)
+- Frankfurter FX (`fx_frankfurter`)
+- Nager.Date holidays (`calendar_nagerdate`)
+
+**Usage:**
+```bash
+# Install deps
+pip install -r requirements.txt
+
+# Optional auth token if your server requires authenticated writes for kv.*
+export KV_BOT_AUTH_TOKEN=YOUR_BOT_TOKEN
+
+# Run bot with example config
+python system_token_bot.py --config system_token_config.example.yaml
+```
+
+The bot only publishes when payload changes (or max publish interval is reached), which avoids noisy writes.
 
 ### 1. Basic Example (`basic_example.py`)
 

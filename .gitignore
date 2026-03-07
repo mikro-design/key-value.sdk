@@ -52,9 +52,9 @@ Cargo.lock
 *.o
 *.a
 *.out
-examples/basic_example
-examples/ip_tracker
-examples/sensor_dashboard
+c/examples/basic_example
+c/examples/ip_tracker
+c/examples/sensor_dashboard
 
 # IDE
 .vscode/

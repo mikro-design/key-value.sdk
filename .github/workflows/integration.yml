@@ -44,7 +44,15 @@ jobs:
         KV_API_URL: ${{ github.event.inputs.api_url || 'https://key-value.co' }}
         KV_TEST_TOKEN: ${{ secrets.KV_TEST_TOKEN }}
       run: |
-        pytest tests/ -v -m integration || echo "Integration tests require KV_TEST_TOKEN secret"
+        if ! grep -R -q "@pytest.mark.integration" tests; then
+          echo "No Python integration tests defined; skipping marker run."
+          exit 0
+        fi
+        if [ -z "${KV_TEST_TOKEN:-}" ]; then
+          echo "KV_TEST_TOKEN is not set; skipping Python integration tests."
+          exit 0
+        fi
+        pytest tests/ -v -m integration
 
     - name: Test live API (generate token)
       env:
@@ -94,7 +102,7 @@ jobs:
       env:
         KV_API_URL: ${{ github.event.inputs.api_url || 'https://key-value.co' }}
         KV_TEST_TOKEN: ${{ secrets.KV_TEST_TOKEN }}
-      run: npm test -- --run || echo "Integration tests require KV_TEST_TOKEN secret"
+      run: npm test -- --run
 
     - name: Test live API (generate token)
       working-directory: ./javascript
@@ -147,7 +155,7 @@ jobs:
       env:
         KV_API_URL: ${{ github.event.inputs.api_url || 'https://key-value.co' }}
         KV_TEST_TOKEN: ${{ secrets.KV_TEST_TOKEN }}
-      run: go test -v -tags=integration ./... || echo "Integration tests require KV_TEST_TOKEN secret"
+      run: go test -v -tags=integration ./...
 
   integration-summary:
     name: Integration Test Summary

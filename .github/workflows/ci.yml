@@ -250,11 +250,11 @@ jobs:
 
     - name: Check Python formatting with black
       working-directory: ./python
-      run: black --check --diff keyvalue/ tests/ || echo "Python formatting needs fixing"
+      run: black --check --diff keyvalue/ tests/
 
     - name: Lint Python with flake8
       working-directory: ./python
-      run: flake8 keyvalue/ tests/ --max-line-length=100 --extend-ignore=E203,W503 || echo "Flake8 issues found"
+      run: flake8 keyvalue/ tests/ --max-line-length=100 --extend-ignore=E203,W503
 
     - name: Check for hardcoded credentials
       run: |

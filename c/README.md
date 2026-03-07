@@ -2,6 +2,8 @@
 
 This repository contains C examples for interacting with the key-value web service. Perfect for embedded systems, IoT devices, and performance-critical applications.
 
+> These programs are demo/reference examples, not production-hardened SDK code.
+
 ## Features
 
 - 🚀 **Lightweight** - Minimal dependencies (libcurl + json-c)
@@ -42,9 +44,9 @@ sudo dnf install libcurl-devel json-c-devel gcc
 make
 
 # Or build individually
-gcc -o basic_example basic_example.c -lcurl -ljson-c
-gcc -o ip_tracker ip_tracker.c -lcurl -ljson-c
-gcc -o sensor_dashboard sensor_dashboard.c -lcurl -ljson-c -lm
+gcc -o examples/basic_example examples/basic_example.c -lcurl -ljson-c
+gcc -o examples/ip_tracker examples/ip_tracker.c -lcurl -ljson-c
+gcc -o examples/sensor_dashboard examples/sensor_dashboard.c -lcurl -ljson-c -lm
 ```
 
 ## Examples
@@ -52,21 +54,23 @@ gcc -o sensor_dashboard sensor_dashboard.c -lcurl -ljson-c -lm
 ### 1. Basic Example (`basic_example.c`)
 
 Demonstrates fundamental operations:
-- Generate a memorable token
+- Use an existing token
 - Store JSON data
 - Retrieve data
 
 **Usage:**
 ```bash
-./basic_example
+./examples/basic_example your-five-word-token
+# or
+KV_TOKEN=your-five-word-token ./examples/basic_example
 ```
 
 **Output:**
 ```
 === Key-Value Store - Basic Example ===
 
-1. Generating token...
-   Token: capable-germinate-disbelief-survival-quantum
+1. Using provided token...
+   Token: your-five-word-token
 
 2. Storing data...
    Store response: {"success":true,"message":"Data stored successfully"}
@@ -98,17 +102,17 @@ Track your external IP address - perfect for dynamic DNS, remote access, etc.
 **Usage:**
 
 ```bash
-# Generate a token first (using basic_example or curl)
+# Use an existing token (from dashboard or /api/generate)
 TOKEN="your-five-word-token"
 
 # One-time IP update
-./ip_tracker $TOKEN update
+./examples/ip_tracker $TOKEN update
 # Output:
 # Current IP: 203.0.113.42
 # ✓ IP unchanged
 
 # Get stored IP data
-./ip_tracker $TOKEN get
+./examples/ip_tracker $TOKEN get
 # Output:
 # Stored IP data:
 # {
@@ -119,7 +123,7 @@ TOKEN="your-five-word-token"
 # }
 
 # Continuous monitoring (check every 5 minutes)
-./ip_tracker $TOKEN monitor 300
+./examples/ip_tracker $TOKEN monitor 300
 # Output:
 # Starting IP monitor (checking every 300 seconds)
 # Press Ctrl+C to stop
@@ -173,17 +177,17 @@ Log sensor data for IoT and embedded systems.
 TOKEN="your-five-word-token"
 
 # Log a single reading
-./sensor_dashboard $TOKEN log 23.5 45.2
+./examples/sensor_dashboard $TOKEN log 23.5 45.2
 # Output:
 # ✓ Reading logged
 #   Temperature: 23.5°C
 #   Humidity: 45.2%
 
 # Log with pressure
-./sensor_dashboard $TOKEN log 22.1 48.5 1013.25
+./examples/sensor_dashboard $TOKEN log 22.1 48.5 1013.25
 
 # View current readings
-./sensor_dashboard $TOKEN view
+./examples/sensor_dashboard $TOKEN view
 # Output:
 # Current readings:
 # {
@@ -193,7 +197,7 @@ TOKEN="your-five-word-token"
 # }
 
 # View statistics
-./sensor_dashboard $TOKEN stats
+./examples/sensor_dashboard $TOKEN stats
 # Output:
 # Statistics:
 # {
@@ -213,7 +217,7 @@ TOKEN="your-five-word-token"
 # }
 
 # Monitor mode (read every 5 minutes)
-./sensor_dashboard $TOKEN monitor 300
+./examples/sensor_dashboard $TOKEN monitor 300
 # Output:
 # Starting sensor monitor (reading every 300 seconds)
 # Note: Using simulated sensor data. Replace read_sensor() with real sensor code.
@@ -250,7 +254,7 @@ void read_sensor(double *temp, double *humidity, double *pressure) {
 
 ## Configuration
 
-All examples default to `http://localhost:3000`. To change the API URL, edit the `API_URL` define in each source file:
+All examples default to `https://key-value.co`. To change the API URL, edit the `API_URL` define in each source file:
 
 ```c
 #define API_URL "https://your-domain.com"
@@ -335,10 +339,10 @@ sudo apt-get install libjson-c-dev
 **Runtime errors:**
 ```bash
 # Check API server is running
-curl http://localhost:3000/api/health
+curl https://key-value.co/api/health
 
 # Test with verbose curl
-curl -v http://localhost:3000/api/generate
+curl -v https://key-value.co/api/generate
 ```
 
 **Cross-compilation issues:**
@@ -357,4 +361,4 @@ Contributions welcome! Please test on your target platform before submitting PRs
 
 **See also:**
 - [Python examples](https://github.com/mikro-design/key-value.py) - High-level Python client
-- [Main API](https://github.com/yourusername/key-value) - Key-value store service
+- [Main API](https://github.com/mikro-design/key-value) - Key-value store service
